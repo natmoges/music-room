@@ -73,3 +73,8 @@
 .satBtn:hover .satTag, .satBtn:focus-visible .satTag { fill: var(--cyan); }
 .satBtn:focus-visible .body { stroke: var(--cyan); stroke-width: 1.5; }
 @media (prefers-reduced-motion: reduce) { .beacon { animation: none; } }
+
+/* SAT_1's Lissajous figure around the empty point beyond the planet: faint, dotted, only while it's out there. */
+.figure { pointer-events: none; transition: none; }
+.figure > path { fill: none; stroke: var(--cyan, #22d3ee); stroke-opacity: 0.35; stroke-width: 0.8; stroke-dasharray: 0.6 4; stroke-linecap: round; }
+.figure [data-l2] path { stroke: rgba(217, 217, 217, 0.4); stroke-width: 0.7; fill: none; }

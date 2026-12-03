@@ -83,6 +83,80 @@ function useArtTint(wrap: MutableRefObject<HTMLDivElement | null>, art: string |
   }, [wrap, art]);
 }
 
+
+/*
+  SAT_1's Lissajous excursion. Most of the time SAT_1 rides the orbit with the moons. Every few
+  laps, at the far end of the orbit, it eases out to an empty point beyond the planet (its L2,
+  the way Gaia and other observatories park beyond Earth) and traces one slow Lissajous figure
+  around that point, then eases back onto the orbit at the same place, in step with the moons.
+  Position and speed blend smoothly in and out, so it never jumps or turns sharply. The figure's
+  path shows as a faint dotted line only while SAT_1 is out there. Time comes from the SVG's own
+  clock, so hovering (which pauses the orbit) freezes the excursion too. Reduced motion: SAT_1
+  stays still on the orbit.
+*/
+const LAP = 16;                   // seconds per orbit lap (unchanged)
+const LAPS_HOME = 3;              // laps on the orbit between excursions
+const LAPS_OUT = 2;               // the excursion lasts two laps, so SAT_1 rejoins where it left
+const RAMP = 6;                   // seconds to ease out and to ease back in
+const L2_REACH = 1.12;            // the empty point sits this far out along the long axis
+const LISS = { a: 3, b: 2, ax: 26, ay: 17 }; // the figure: x = ax·sin(3τ + π/2), y = ay·sin(2τ)
+const TILT = (-16 * Math.PI) / 180;
+
+const smooth = (x: number) => { const t = Math.min(1, Math.max(0, x)); return t * t * (3 - 2 * t); };
+
+function useSatOrbit(svg: MutableRefObject<SVGSVGElement | null>, sat: MutableRefObject<SVGGElement | null>,
+  track: MutableRefObject<SVGPathElement | null>, figure: MutableRefObject<SVGGElement | null>) {
+  useEffect(() => {
+    const root = svg.current, craft = sat.current, path = track.current, fig = figure.current;
+    if (!root || !craft || !path || !fig) return;
+    const len = path.getTotalLength();
+    const on = (u: number) => path.getPointAtLength((((u % 1) + 1) % 1) * len);
+    // Where the orbit reaches furthest out on the right: the excursion starts and ends there.
+    let uFar = 0, far = -Infinity;
+    for (let i = 0; i < 400; i++) { const q = on(i / 400); if (q.x > far) { far = q.x; uFar = i / 400; } }
+    const P = on(uFar), C = { x: 200, y: 200 };
+    const L2 = { x: C.x + (P.x - C.x) * L2_REACH, y: C.y + (P.y - C.y) * L2_REACH };
+    const liss = (tau: number) => {
+      const x = LISS.ax * Math.sin(LISS.a * tau + Math.PI / 2), y = LISS.ay * Math.sin(LISS.b * tau);
+      return { x: L2.x + x * Math.cos(TILT) - y * Math.sin(TILT), y: L2.y + x * Math.sin(TILT) + y * Math.cos(TILT) };
+    };
+    // Start the figure at its point nearest the orbit, so the hand-off is short and gentle.
+    let tau0 = 0, best = Infinity;
+    for (let i = 0; i < 360; i++) { const q = liss((i / 360) * 2 * Math.PI); const d = Math.hypot(q.x - P.x, q.y - P.y); if (d < best) { best = d; tau0 = (i / 360) * 2 * Math.PI; } }
+    // Draw the faint figure once.
+    const pts: string[] = [];
+    for (let i = 0; i <= 240; i++) { const q = liss((i / 240) * 2 * Math.PI); pts.push(`${q.x.toFixed(1)},${q.y.toFixed(1)}`); }
+    fig.querySelector("path")?.setAttribute("d", `M${pts.join("L")}Z`);
+    fig.querySelector("[data-l2]")?.setAttribute("transform", `translate(${L2.x.toFixed(1)} ${L2.y.toFixed(1)})`);
+
+    const still = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    const place = (x: number, y: number) => craft.setAttribute("transform", `translate(${x.toFixed(2)} ${y.toFixed(2)})`);
+    if (still) { const q = on(0.3); place(q.x, q.y); fig.style.opacity = "0"; return; }
+
+    const home = LAPS_HOME * LAP, out = LAPS_OUT * LAP, cycle = home + out;
+    // Offset the clock so an excursion begins exactly as SAT_1 reaches the far end of the orbit.
+    const shift = uFar * LAP;
+    let raf = 0;
+    const frame = () => {
+      const t = root.getCurrentTime();           // the SVG clock: stops while the orbit is paused
+      const u = t / LAP;                          // same phase as the old 16 s animateMotion
+      const base = on(u);
+      const k = (((t - shift - home) % cycle) + cycle) % cycle; // seconds into the current excursion window
+      let w = 0, tau = tau0;
+      if (t - shift >= home && k < out) {
+        w = smooth(k / RAMP) * smooth((out - k) / RAMP);
+        tau = tau0 + (k / out) * 2 * Math.PI;   // one full figure per excursion
+      }
+      const q = w > 0 ? liss(tau) : base;
+      place(base.x + (q.x - base.x) * w, base.y + (q.y - base.y) * w);
+      fig.style.opacity = (w * 0.9).toFixed(3);
+      raf = requestAnimationFrame(frame);
+    };
+    raf = requestAnimationFrame(frame);
+    return () => cancelAnimationFrame(raf);
+  }, [svg, sat, track, figure]);
+}
+
 type Scratch = { grab: () => void; scrub: (s: number) => void; release: () => void; onNeedle?: (cb: ((s: number, r: number) => void) | null) => void };
 type Props = {
   onJump: () => void; art: string | null; spinning?: boolean; analyser?: MutableRefObject<AnalyserNode | null>;
@@ -102,6 +176,10 @@ const MOONS = [
 export default function Planet({ onJump, art, spinning = false, analyser, rate = 1, scratch = null, onTune, onToggle }: Props) {
   const orbit = useRef<SVGSVGElement>(null);
   const [satHover, setSatHover] = useState(false);
+  const sat = useRef<SVGGElement>(null);
+  const track = useRef<SVGPathElement>(null);
+  const figure = useRef<SVGGElement>(null);
+  useSatOrbit(orbit, sat, track, figure);
   const tuned = !!art;
   const wrap = useRef<HTMLDivElement>(null);
   useListening(wrap, analyser, spinning);
@@ -180,9 +258,16 @@ export default function Planet({ onJump, art, spinning = false, analyser, rate =
     <div ref={wrap} className={`${styles.wrap} ${tuned ? styles.tuned : ""} ${spinning ? styles.spinning : ""} ${scratching ? styles.scratching : ""}`} style={{ ["--turn" as string]: `${(2.6 / rate).toFixed(3)}s` }}>
       <svg ref={orbit} className={styles.orbit} viewBox="0 0 400 400">
         <ellipse cx="200" cy="200" rx="196" ry="58" transform="rotate(-16 200 200)" />
+        {/* The path SAT_1 follows (same as the moons'), and the faint Lissajous figure around the
+            empty point beyond the planet, which only shows while SAT_1 is out there. */}
+        <path ref={track} d={PATH} fill="none" stroke="none" />
+        <g ref={figure} className={styles.figure} aria-hidden="true" style={{ opacity: 0 }}>
+          <path />
+          <g data-l2=""><path d="M-3,0H3M0,-3V3" /></g>
+        </g>
         {/* SAT_1, the easter egg. Catch it and it takes you to a random beat. Hover it and the
             whole orbit holds still so it can be caught; it can be reached with the keyboard too. */}
-        <g className={styles.satBtn} role="button" tabIndex={0} aria-label="SAT_1: jump to a random beat"
+        <g ref={sat} className={styles.satBtn} role="button" tabIndex={0} aria-label="SAT_1: jump to a random beat"
           onClick={onJump} onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); onJump(); } }}
           onPointerEnter={() => { orbit.current?.pauseAnimations(); setSatHover(true); }}
           onPointerLeave={() => { orbit.current?.unpauseAnimations(); setSatHover(false); }}
@@ -201,7 +286,6 @@ export default function Planet({ onJump, art, spinning = false, analyser, rate =
             <circle cy="2" r="1.1" className={styles.beacon} />
           </g>
           <text className={styles.satTag} y="17" textAnchor="middle">{satHover ? "SAT_1 · RANDOM BEAT" : "SAT_1"}</text>
-          <animateMotion dur="16s" repeatCount="indefinite" path={PATH} />
         </g>
         <defs>
           {MOONS.map((m) => (
