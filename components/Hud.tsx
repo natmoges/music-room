@@ -129,7 +129,7 @@ export default function Hud({ beats, selected, lost, onSelect, onLaunch, onJump,
         <span className={styles.count}>{beats.length} TRANSMISSIONS</span>
       </header>
       <a href={TUNE_IN} target="_blank" rel="noreferrer" className={styles.invite} onClick={() => track("list_invite_click", { place: "header" })}>
-        First listen to new beats, by email ↗
+        Studio updates, BTS and extras by email ↗
       </a>
 
       {lost && (
@@ -308,7 +308,7 @@ export default function Hud({ beats, selected, lost, onSelect, onLaunch, onJump,
       )}
 
       <footer className={styles.bottom}>
-        <a href={TUNE_IN} target="_blank" rel="noreferrer" className={styles.tune}>First listen to new beats, by email ↗</a>
+        <a href={TUNE_IN} target="_blank" rel="noreferrer" className={styles.tune}>Studio updates, BTS and extras by email ↗</a>
         <nav className={styles.links} aria-label="Elsewhere">
           {LINKS.map((l) => <a key={l.label} href={l.href} target="_blank" rel="noreferrer">{l.label}</a>)}
         </nav>
